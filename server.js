@@ -502,7 +502,7 @@ async function handleChat(message) {
         ? {
             systemInstruction: { parts: [{ text: systemPrompt }] },
             contents: [{ role: 'user', parts: [{ text: `Live status (do not invent beyond this):\n${context}\n\nUser question: ${message}` }] }],
-            generationConfig: { temperature: 0.3, maxOutputTokens: 500 },
+            generationConfig: { temperature: 0.3, maxOutputTokens: 2048, thinkingConfig: { thinkingBudget: 0 } },
           }
         : {
             model,
