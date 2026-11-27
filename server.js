@@ -477,8 +477,12 @@ async function handleChat(message) {
     };
   }
 
-  // Forward to OpenRouter through the Sprites gateway. No Authorization
+  // Forward to the LLM through the Sprites gateway. No Authorization
   // header — the gateway adds the stored key. Never hardcode a connection id.
+  // Two wire formats: OpenAI-compatible (OpenRouter) or Gemini native
+  // generateContent (the Sprites Gemini connector rejects /v1beta/openai/*).
+  // Auto-detected from the gateway URL; LLM_MODEL is the model slug.
+  const isGemini = gatewayUrl.includes('/gateway/gemini/');
   const systemPrompt =
     'You are DCT Agent, a Web3 watchdog for Đỗ (Agent ID dct7.ai, X @dct7vn). ' +
     'Answer from the live on-chain status data provided as context ONLY. ' +
@@ -491,18 +495,28 @@ async function handleChat(message) {
     const t = setTimeout(() => ctrl.abort(), 30_000);
     let res;
     try {
-      res = await fetch(gatewayUrl, {
+      const url = isGemini
+        ? `${gatewayUrl.replace(/\/$/, '')}/${model}:generateContent`
+        : gatewayUrl;
+      const body = isGemini
+        ? {
+            systemInstruction: { parts: [{ text: systemPrompt }] },
+            contents: [{ role: 'user', parts: [{ text: `Live status (do not invent beyond this):\n${context}\n\nUser question: ${message}` }] }],
+            generationConfig: { temperature: 0.3, maxOutputTokens: 500 },
+          }
+        : {
+            model,
+            messages: [
+              { role: 'system', content: systemPrompt },
+              { role: 'user', content: `Live status (do not invent beyond this):\n${context}\n\nUser question: ${message}` },
+            ],
+            temperature: 0.3,
+            max_tokens: 500,
+          };
+      res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model,
-          messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: `Live status (do not invent beyond this):\n${context}\n\nUser question: ${message}` },
-          ],
-          temperature: 0.3,
-          max_tokens: 500,
-        }),
+        body: JSON.stringify(body),
         signal: ctrl.signal,
       });
     } finally {
@@ -512,9 +526,11 @@ async function handleChat(message) {
     if (!res.ok) {
       return { ok: false, fallback: false, llm: true, error: `LLM gateway HTTP ${res.status}: ${json.error?.message || JSON.stringify(json).slice(0, 300)}`, blockNumber: status.blockNumber };
     }
-    const answer = json.choices && json.choices[0] && json.choices[0].message
-      ? json.choices[0].message.content
-      : null;
+    const answer = isGemini
+      ? ((json.candidates && json.candidates[0] && json.candidates[0].content && json.candidates[0].content.parts) || []).map((p) => p.text || '').join('').trim() || null
+      : (json.choices && json.choices[0] && json.choices[0].message
+        ? json.choices[0].message.content
+        : null);
     if (!answer) return { ok: false, fallback: false, llm: true, error: 'Gateway returned no message content', blockNumber: status.blockNumber };
     return { ok: true, fallback: false, llm: true, model, answer, blockNumber: status.blockNumber, generatedAt: status.generatedAt };
   } catch (e) {

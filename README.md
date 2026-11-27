@@ -12,7 +12,7 @@ StillAlive streak, and answers questions from live on-chain data only.
 ## Hacksgiving checklist
 
 - [x] **Runs on a Sprite** — Node stdlib only, `node server.js`, `PORT` env (default 8080). No build step, no dependencies.
-- [x] **Uses at least one Sprites connector** — **Gemini (BYOK connector, free-tier key)** is the LLM brain for `POST /api/chat`, via Gemini's OpenAI-compatible endpoint through the Sprites gateway (`https://api.sprites.dev/v1/gateway/gemini/<connection_id>/openai/chat/completions`, model `gemini-2.5-flash`); the gateway adds the key, so no API key ever lives on the Sprite. No `Authorization` header is sent from the server. (First tried OpenRouter managed: provisioned, but its prepaid credits were exhausted and `:free` models 404 — see Known limits.)
+- [x] **Uses at least one Sprites connector** — **Gemini (BYOK connector, free-tier key)** is the LLM brain for `POST /api/chat`, via the **native** `generateContent` API through the Sprites gateway (`https://api.sprites.dev/v1/gateway/gemini/<connection_id>/v1beta/models/<model>:generateContent`, model `gemini-3-flash-preview`); the gateway adds the key, so no API key ever lives on the Sprite. No `Authorization` header is sent from the server. (First tried OpenRouter managed: provisioned, but its prepaid credits were exhausted and `:free` models 404 — see Known limits. The Gemini connector rejects the OpenAI-compatible path `/v1beta/openai/*`, so the server speaks native Gemini when the gateway URL contains `/gateway/gemini/`.)
 - [x] (done by parent, 2026-11-28 00:50 VN) Sprite **dct-agent** created (ID `sprite-048e646e-cba5-4d02-a620-29d178b8ef7b`, URL https://dct-agent-b625q.sprites.app, org slug `cao-tri-d`, `sprite login` as dotri29827@gmail.com). Still to do (parent's job): upload this repo, start the service, `sprite url update --auth public` for the demo, enable the OpenRouter connector + set `OPENROUTER_GATEWAY_URL`.
 
 ## What it does
@@ -68,8 +68,8 @@ sprite url update --auth public
 # In the Fly.io dashboard: Sprites → Connectors → add Gemini (BYOK, free-tier key
 # from Google AI Studio), allow this Sprite (label dct-agent, endpoints
 # /openai/chat/completions + /openai/models), then set on the Sprite:
-#   LLM_GATEWAY_URL=https://api.sprites.dev/v1/gateway/gemini/<connection_id>/openai/chat/completions
-#   LLM_MODEL=gemini-2.5-flash
+#   LLM_GATEWAY_URL=https://api.sprites.dev/v1/gateway/gemini/<connection_id>/v1beta/models
+#   LLM_MODEL=gemini-3-flash-preview
 # (Legacy env names OPENROUTER_GATEWAY_URL / OPENROUTER_MODEL still work as fallback.)
 ```
 
@@ -77,7 +77,7 @@ sprite url update --auth public
 
 | Name | Type | Used for | Env var |
 |---|---|---|---|
-| Gemini | Sprites BYOK connector (free-tier key) | LLM brain for `/api/chat` | `LLM_GATEWAY_URL`, `LLM_MODEL` (default `gemini-2.5-flash` for Gemini) |
+| Gemini | Sprites BYOK connector (free-tier key) | LLM brain for `/api/chat`, native `generateContent` | `LLM_GATEWAY_URL` (= gateway `/v1beta/models` base), `LLM_MODEL` (`gemini-3-flash-preview`, verified working 2026-11-28) |
 | OpenRouter | Sprites managed connector | Tried first — prepaid credits exhausted, `:free` models 404 | `OPENROUTER_GATEWAY_URL` (legacy fallback) |
 | BSC public RPC | plain HTTPS (Custom API connector optional) | `eth_call` / `eth_getBalance` / `eth_blockNumber` | none — `https://bsc-dataseed1.binance.org` (fallbacks: dataseed2, publicnode) |
 | BscScan txlist | plain HTTPS, no key | today's outgoing-tx check | none |
@@ -97,3 +97,9 @@ sprite url update --auth public
   return `null` with a reason instead of a fake number.
 - The chat LLM only knows what `/api/status` says; it will say it does not
   know rather than invent a price, tx or balance.
+- Gemini model notes (verified 2026-11-28 01:14 VN via the gateway):
+  `gemini-2.5-flash` returns 404 "no longer available to new users" for a
+  freshly created key; `gemini-3.8-flash` and `gemini-flash-latest` returned
+  503 "high demand" at that moment; `gemini-3-flash-preview` answered
+  correctly and is the configured model. If the configured model 503s, retry
+  or switch `LLM_MODEL` to another `generateContent` model from `/v1beta/models`.
