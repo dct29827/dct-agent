@@ -460,8 +460,8 @@ function fallbackAnswer(message, status) {
 
 async function handleChat(message) {
   const status = await getStatus(false);
-  const gatewayUrl = process.env.OPENROUTER_GATEWAY_URL || '';
-  const model = process.env.OPENROUTER_MODEL || 'openai/gpt-4o-mini';
+  const gatewayUrl = process.env.LLM_GATEWAY_URL || process.env.OPENROUTER_GATEWAY_URL || '';
+  const model = process.env.LLM_MODEL || process.env.OPENROUTER_MODEL || 'openai/gpt-4o-mini';
   const context = statusSummaryText(status);
 
   if (!gatewayUrl) {
@@ -470,7 +470,7 @@ async function handleChat(message) {
       fallback: true,
       llm: false,
       answer: fallbackAnswer(message, status) +
-        '\n\n[LLM connector not configured yet — this is a rule-based answer from live on-chain data, not the LLM. Set OPENROUTER_GATEWAY_URL to enable the OpenRouter Sprites connector.]',
+        '\n\n[LLM connector not configured yet — this is a rule-based answer from live on-chain data, not the LLM. Set LLM_GATEWAY_URL to enable the Sprites LLM connector.]',
       model: null,
       blockNumber: status.blockNumber,
       generatedAt: status.generatedAt,
@@ -510,7 +510,7 @@ async function handleChat(message) {
     }
     const json = await res.json().catch(() => ({}));
     if (!res.ok) {
-      return { ok: false, fallback: false, llm: true, error: `OpenRouter gateway HTTP ${res.status}: ${json.error?.message || JSON.stringify(json).slice(0, 300)}`, blockNumber: status.blockNumber };
+      return { ok: false, fallback: false, llm: true, error: `LLM gateway HTTP ${res.status}: ${json.error?.message || JSON.stringify(json).slice(0, 300)}`, blockNumber: status.blockNumber };
     }
     const answer = json.choices && json.choices[0] && json.choices[0].message
       ? json.choices[0].message.content
@@ -518,7 +518,7 @@ async function handleChat(message) {
     if (!answer) return { ok: false, fallback: false, llm: true, error: 'Gateway returned no message content', blockNumber: status.blockNumber };
     return { ok: true, fallback: false, llm: true, model, answer, blockNumber: status.blockNumber, generatedAt: status.generatedAt };
   } catch (e) {
-    return { ok: false, fallback: false, llm: true, error: `OpenRouter gateway request failed: ${String(e.message || e)}`, blockNumber: status.blockNumber };
+    return { ok: false, fallback: false, llm: true, error: `LLM gateway request failed: ${String(e.message || e)}`, blockNumber: status.blockNumber };
   }
 }
 
@@ -600,7 +600,7 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, {
           onSprite: true,
           gatewayBaseUrl: 'https://api.sprites.dev/v1/gateway',
-          openRouterConfigured: Boolean(process.env.OPENROUTER_GATEWAY_URL),
+          openRouterConfigured: Boolean(process.env.LLM_GATEWAY_URL || process.env.OPENROUTER_GATEWAY_URL),
           list: data,
         });
       } catch (e) {
@@ -608,7 +608,7 @@ const server = http.createServer(async (req, res) => {
           onSprite: false,
           note: 'gateway list only works inside a Sprite',
           error: String(e.message || e),
-          openRouterConfigured: Boolean(process.env.OPENROUTER_GATEWAY_URL),
+          openRouterConfigured: Boolean(process.env.LLM_GATEWAY_URL || process.env.OPENROUTER_GATEWAY_URL),
         });
       }
     }

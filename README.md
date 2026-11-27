@@ -12,7 +12,7 @@ StillAlive streak, and answers questions from live on-chain data only.
 ## Hacksgiving checklist
 
 - [x] **Runs on a Sprite** — Node stdlib only, `node server.js`, `PORT` env (default 8080). No build step, no dependencies.
-- [x] **Uses at least one Sprites connector** — **OpenRouter (managed connector)** is the LLM brain for `POST /api/chat`. The Sprite calls it through the Sprites gateway (`https://api.sprites.dev/v1/gateway/openrouter/<connection_id>/v1/chat/completions`); the gateway adds the key, so no API key ever lives on the Sprite. No `Authorization` header is sent from the server.
+- [x] **Uses at least one Sprites connector** — **Gemini (BYOK connector, free-tier key)** is the LLM brain for `POST /api/chat`, via Gemini's OpenAI-compatible endpoint through the Sprites gateway (`https://api.sprites.dev/v1/gateway/gemini/<connection_id>/openai/chat/completions`, model `gemini-2.5-flash`); the gateway adds the key, so no API key ever lives on the Sprite. No `Authorization` header is sent from the server. (First tried OpenRouter managed: provisioned, but its prepaid credits were exhausted and `:free` models 404 — see Known limits.)
 - [x] (done by parent, 2026-11-28 00:50 VN) Sprite **dct-agent** created (ID `sprite-048e646e-cba5-4d02-a620-29d178b8ef7b`, URL https://dct-agent-b625q.sprites.app, org slug `cao-tri-d`, `sprite login` as dotri29827@gmail.com). Still to do (parent's job): upload this repo, start the service, `sprite url update --auth public` for the demo, enable the OpenRouter connector + set `OPENROUTER_GATEWAY_URL`.
 
 ## What it does
@@ -24,7 +24,7 @@ StillAlive streak, and answers questions from live on-chain data only.
 | `GET /api/status` | All live reads: BNB balance, StillAlive (`today()`, `hasSignedOn`, `isAliveToday`, `getStreak`, `getUserSummary` raw), watchlist `balanceOf`/`totalSupply`/`ownerOf`, today's activity + 130-char status draft. Cached 30 s (`?fresh=1` forces a refresh). |
 | `GET /api/history` | Last 20 status snapshots (max 500 stored in `data/history.json`). |
 | `GET /api/connected` | Calls `GET https://api.sprites.dev/v1/gateway/list`. Inside a Sprite it returns the gateway list; locally it honestly returns `{onSprite:false}` — never fakes a connector. |
-| `POST /api/chat {message}` | With `OPENROUTER_GATEWAY_URL` set: forwards an OpenAI-compatible chat completion (model from `OPENROUTER_MODEL`, default `openai/gpt-4o-mini`) with the fresh `/api/status` JSON injected as context. Without it: a clearly-labelled **rule-based fallback** answer built from live status (`fallback:true`, "LLM connector not configured yet") — never pretending to be the LLM. |
+| `POST /api/chat {message}` | With `LLM_GATEWAY_URL` set: forwards an OpenAI-compatible chat completion (model from `LLM_MODEL`, default `openai/gpt-4o-mini`) with the fresh `/api/status` JSON injected as context. Without it: a clearly-labelled **rule-based fallback** answer built from live status (`fallback:true`, "LLM connector not configured yet") — never pretending to be the LLM. |
 
 ### Watchlist (live `eth_call`, BSC chain 56)
 
@@ -65,17 +65,20 @@ sprite create dct-agent   # already done by parent (sprite-048e646e…, https://
 # upload this repo into the Sprite, then:
 sprite-env services create dct-agent --cmd node --args server.js --http-port 8080
 sprite url update --auth public
-# In the Fly.io dashboard: Sprites → Connectors → add OpenRouter (managed),
-# allow this Sprite, then set on the Sprite:
-#   OPENROUTER_GATEWAY_URL=https://api.sprites.dev/v1/gateway/openrouter/<connection_id>/v1/chat/completions
-#   OPENROUTER_MODEL=openai/gpt-4o-mini
+# In the Fly.io dashboard: Sprites → Connectors → add Gemini (BYOK, free-tier key
+# from Google AI Studio), allow this Sprite (label dct-agent, endpoints
+# /openai/chat/completions + /openai/models), then set on the Sprite:
+#   LLM_GATEWAY_URL=https://api.sprites.dev/v1/gateway/gemini/<connection_id>/openai/chat/completions
+#   LLM_MODEL=gemini-2.5-flash
+# (Legacy env names OPENROUTER_GATEWAY_URL / OPENROUTER_MODEL still work as fallback.)
 ```
 
 ## Connectors & env vars
 
 | Name | Type | Used for | Env var |
 |---|---|---|---|
-| OpenRouter | Sprites managed connector | LLM brain for `/api/chat` | `OPENROUTER_GATEWAY_URL`, `OPENROUTER_MODEL` (default `openai/gpt-4o-mini`) |
+| Gemini | Sprites BYOK connector (free-tier key) | LLM brain for `/api/chat` | `LLM_GATEWAY_URL`, `LLM_MODEL` (default `gemini-2.5-flash` for Gemini) |
+| OpenRouter | Sprites managed connector | Tried first — prepaid credits exhausted, `:free` models 404 | `OPENROUTER_GATEWAY_URL` (legacy fallback) |
 | BSC public RPC | plain HTTPS (Custom API connector optional) | `eth_call` / `eth_getBalance` / `eth_blockNumber` | none — `https://bsc-dataseed1.binance.org` (fallbacks: dataseed2, publicnode) |
 | BscScan txlist | plain HTTPS, no key | today's outgoing-tx check | none |
 
