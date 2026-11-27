@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DCT Agent — Web3 Watchdog</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: #0f1115; color: #e8e8e8; }
+  header { padding: 20px 24px 8px; }
+  header h1 { margin: 0; font-size: 26px; }
+  header p { color: #9aa0aa; margin: 6px 0 0; }
+  main { padding: 12px 24px 32px; max-width: 980px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+  .card { background: #1a1d24; border: 1px solid #2c313c; border-radius: 12px; padding: 14px 16px; }
+  .card h2 { margin: 0 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: #9aa0aa; }
+  .big { font-size: 28px; font-weight: 700; }
+  .sub { color: #9aa0aa; font-size: 13px; margin-top: 4px; }
+  .ok { color: #7dd87d; } .warn { color: #f0b429; } .bad { color: #f26d6d; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid #2c313c; vertical-align: top; }
+  th { color: #9aa0aa; font-size: 12px; text-transform: uppercase; }
+  .mono { font-family: ui-monospace, Menlo, monospace; font-size: 12px; word-break: break-all; }
+  .note { font-size: 12px; color: #9aa0aa; }
+  #chat { display: flex; gap: 8px; margin-top: 8px; }
+  #chat input { flex: 1; padding: 10px; border-radius: 8px; border: 1px solid #2c313c; background: #0f1115; color: #e8e8e8; }
+  button { padding: 10px 16px; border-radius: 8px; border: 0; background: #4f7cff; color: #fff; cursor: pointer; }
+  button:disabled { opacity: .5; }
+  #answer { white-space: pre-wrap; margin-top: 10px; font-size: 14px; line-height: 1.5; }
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; background: #2c313c; }
+  footer { color: #9aa0aa; font-size: 12px; padding: 0 24px 24px; max-width: 980px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🐶 DCT Agent — Web3 Watchdog</h1>
+  <p>Read-only watchdog cho Đỗ (Agent ID <b>dct7.ai</b>) · ví <span class="mono">0xf12eC6a5993f40bA60cf9b34701469692a893f8E</span> · BSC chain 56 · Hacksgiving 2026</p>
+  <p id="meta">Đang tải dữ liệu live…</p>
+</header>
+<main>
+  <div class="grid" id="cards"></div>
+
+  <div class="card" style="margin-top:12px">
+    <h2>Watchlist — số dư live (eth_call)</h2>
+    <table>
+      <thead><tr><th>Token / NFT</th><th>Số dư ví</th><th>Tổng cung</th><th>Ghi chú</th></tr></thead>
+      <tbody id="watch"></tbody>
+    </table>
+    <p class="note">Mọi số đều kèm block number và thời gian fetch. Số ghi “historical” là số liệu cũ đã xác minh trước đây, không phải số live. Agent không ký, không gửi, không mint, không claim — mọi giao dịch đều cần anh xác nhận.</p>
+  </div>
+
+  <div class="card" style="margin-top:12px">
+    <h2>StillAlive — bản nháp hôm nay (tối đa 130 ký tự)</h2>
+    <p id="draft" style="font-size:18px"></p>
+    <p class="note" id="draftNote"></p>
+  </div>
+
+  <div class="card" style="margin-top:12px">
+    <h2>Hỏi DCT Agent</h2>
+    <p class="note">Trả lời từ dữ liệu on-chain live ở trên. Nếu LLM (OpenRouter qua Sprites connector) chưa được cấu hình, câu trả lời sẽ được ghi rõ là bản rule-based, không giả làm LLM.</p>
+    <div id="chat">
+      <input id="q" placeholder="VD: streak hôm nay thế nào? số dư BNB bao nhiêu? WAR3 còn claim được không?" maxlength="2000">
+      <button id="ask">Hỏi</button>
+    </div>
+    <div id="answer"></div>
+  </div>
+
+  <div class="card" style="margin-top:12px">
+    <h2>Sprites connector</h2>
+    <p id="conn">Đang kiểm tra…</p>
+    <p class="note">/api/connected gọi <span class="mono">GET https://api.sprites.dev/v1/gateway/list</span> — chỉ trả lời được khi chạy trong Sprite. Chạy local sẽ trả về onSprite: false, không giả vờ đã kết nối.</p>
+  </div>
+</main>
+<footer>
+  Nguồn: BSC public RPC (bsc-dataseed1/2, publicnode) + BscScan txlist (không API key). Dữ liệu cũ hơn 30 giây sẽ tự làm mới. Lịch sử snapshot: /api/history.
+</footer>
+<script>
+async function load() {
+  const meta = document.getElementById('meta');
+  try {
+    const r = await fetch('/api/status');
+    const s = await r.json();
+    if (!s.ok) throw new Error('status not ok');
+    const sa = s.stillAlive;
+    const age = s.cached ? ` (cache ${Math.round(s.cacheAgeMs/1000)}s)` : '';
+    meta.innerHTML = `Block <b>${s.blockNumber ?? '?'}</b> · fetch lúc ${s.generatedAt}${age} · RPC <span class="mono">${s.rpcUsed || '?'}</span>${s.rpcError ? ' · <span class="bad">RPC lỗi: ' + s.rpcError + '</span>' : ''}`;
+    const signed = sa.signedToday === null ? '<span class="warn">chưa xác minh</span>' : sa.signedToday ? '<span class="ok">đã ký ✓</span>' : '<span class="warn">chưa ký</span>';
+    document.getElementById('cards').innerHTML = `
+      <div class="card"><h2>Số dư BNB</h2><div class="big">${s.bnb.bnb ?? '?'}</div><div class="sub">BNB · ${s.bnb.error ? 'lỗi: ' + s.bnb.error : 'eth_getBalance'}</div></div>
+      <div class="card"><h2>StillAlive streak</h2><div class="big">${sa.streak.current ?? '?'} <span style="font-size:16px;color:#9aa0aa">/ best ${sa.streak.best ?? '?'}</span></div><div class="sub">Freeze còn: ${sa.streak.freezesLeft ?? '?'}</div></div>
+      <div class="card"><h2>Đã ký hôm nay?</h2><div class="big" style="font-size:22px">${signed}</div><div class="sub">Ngày UTC ${sa.utcDayNow} · on-chain today() = ${sa.todayOnChain ?? '?'}</div></div>
+      <div class="card"><h2>Điểm danh tiếp theo</h2><div class="big" style="font-size:18px">${new Date(sa.nextCheckInUtc).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}</div><div class="sub">giờ VN · huy hiệu tiếp theo: tier ${sa.badge.nextTier ?? 'max'} khi best = ${sa.badge.nextTierAtBestStreak ?? '—'}</div></div>`;
+    document.getElementById('watch').innerHTML = s.watchlist.map(w => `<tr>
+      <td><b>${w.name}</b> (${w.symbol})<br><span class="mono">${w.contract}</span>${w.ownsTokenId ? `<br><span class="pill ok">sở hữu #${w.tokenId} ✓</span>` : (w.stakedInOinkMine ? `<br><span class="pill ok">#${w.tokenId} đang stake trong OinkMine ✓</span>` : (w.tokenId != null ? `<br><span class="pill">#${w.tokenId} chưa xác minh sở hữu</span>` : ''))}</td>
+      <td>${w.balance ?? '<span class="warn">unverified</span>'}${w.balanceError ? `<br><span class="note">${w.balanceError}</span>` : ''}</td>
+      <td>${w.totalSupply ?? '<span class="warn">unverified</span>'}</td>
+      <td><span class="note">${w.note}</span></td></tr>`).join('');
+    document.getElementById('draft').textContent = '"' + sa.draft + '"';
+    document.getElementById('draftNote').textContent = `${sa.draftChars}/130 ký tự · hoạt động hôm nay: ${sa.activity.status} — ${sa.activity.reason || ''}${sa.activity.firstTxHash ? ' · proof ' + sa.activity.firstTxHash.slice(0, 10) : ''}`;
+  } catch (e) {
+    meta.innerHTML = '<span class="bad">Không tải được /api/status: ' + e.message + '</span>';
+  }
+  try {
+    const r = await fetch('/api/connected');
+    const c = await r.json();
+    document.getElementById('conn').innerHTML = c.onSprite
+      ? '<span class="ok">Đang chạy trong Sprite ✓</span> · OpenRouter đã cấu hình: ' + c.openRouterConfigured
+      : '<span class="warn">Không phải Sprite (local)</span> — ' + (c.note || '') + (c.error ? ' · ' + c.error : '') + ' · OpenRouter đã cấu hình: ' + c.openRouterConfigured;
+  } catch (e) {
+    document.getElementById('conn').textContent = 'Không kiểm tra được: ' + e.message;
+  }
+}
+document.getElementById('ask').addEventListener('click', async () => {
+  const q = document.getElementById('q');
+  const ans = document.getElementById('answer');
+  const btn = document.getElementById('ask');
+  if (!q.value.trim()) return;
+  btn.disabled = true; ans.textContent = 'Đang trả lời…';
+  try {
+    const r = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: q.value }) });
+    const j = await r.json();
+    ans.textContent = (j.answer || j.error || JSON.stringify(j)) + (j.fallback ? '\n[rule-based fallback — LLM chưa cấu hình]' : j.llm ? '\n[trả lời bởi LLM qua OpenRouter connector]' : '');
+  } catch (e) { ans.textContent = 'Lỗi: ' + e.message; }
+  btn.disabled = false;
+});
+document.getElementById('q').addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('ask').click(); });
+load();
+setInterval(load, 60000);
+</script>
+</body>
+</html>
